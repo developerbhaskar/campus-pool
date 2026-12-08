@@ -11,7 +11,7 @@ import java.util.HashMap;
 
 public class BookingDAO {
 
-    // BOOK A RIDE + CREATE NOTIFICATION
+    // BOOK A RIDE + NOTIFY PASSENGER AND DRIVER
     public boolean book(int rideId, int passengerId, int seats)
             throws SQLException {
 
@@ -20,7 +20,7 @@ public class BookingDAO {
         }
 
         String check = """
-                SELECT seats_available, origin, destination
+                SELECT seats_available, driver_id, origin, destination
                 FROM rides
                 WHERE id = ?
                 FOR UPDATE
@@ -49,10 +49,11 @@ public class BookingDAO {
 
             try {
                 int available;
+                int driverId;
                 String origin;
                 String destination;
 
-                // 1. Check available seats and lock ride record
+                // 1. Retrieve ride details and lock ride record
                 try (PreparedStatement ps = con.prepareStatement(check)) {
 
                     ps.setInt(1, rideId);
@@ -64,17 +65,19 @@ public class BookingDAO {
                         }
 
                         available = rs.getInt("seats_available");
+                        driverId = rs.getInt("driver_id");
                         origin = rs.getString("origin");
                         destination = rs.getString("destination");
                     }
                 }
 
+                // 2. Validate available seats
                 if (available < seats) {
                     throw new SQLException(
                             "Not enough seats available.");
                 }
 
-                // 2. Insert booking
+                // 3. Insert booking
                 try (PreparedStatement ps = con.prepareStatement(insert)) {
 
                     ps.setInt(1, rideId);
@@ -84,7 +87,7 @@ public class BookingDAO {
                     ps.executeUpdate();
                 }
 
-                // 3. Update available seats
+                // 4. Update available seats
                 try (PreparedStatement ps = con.prepareStatement(update)) {
 
                     ps.setInt(1, seats);
@@ -93,8 +96,8 @@ public class BookingDAO {
                     ps.executeUpdate();
                 }
 
-                // 4. Create notification for the passenger
-                String message = "Your ride booking from " + origin +
+                // 5. Create notification for passenger
+                String passengerMessage = "Your ride booking from " + origin +
                         " to " + destination +
                         " has been confirmed. You booked " +
                         seats + (seats == 1 ? " seat." : " seats.");
@@ -102,12 +105,26 @@ public class BookingDAO {
                 try (PreparedStatement ps = con.prepareStatement(notification)) {
 
                     ps.setInt(1, passengerId);
-                    ps.setString(2, message);
+                    ps.setString(2, passengerMessage);
 
                     ps.executeUpdate();
                 }
 
-                // 5. Commit all operations
+                // 6. Create notification for driver
+                String driverMessage = "A passenger has booked " + seats +
+                        (seats == 1 ? " seat" : " seats") +
+                        " on your ride from " + origin +
+                        " to " + destination + ".";
+
+                try (PreparedStatement ps = con.prepareStatement(notification)) {
+
+                    ps.setInt(1, driverId);
+                    ps.setString(2, driverMessage);
+
+                    ps.executeUpdate();
+                }
+
+                // 7. Commit booking, seat update and notifications
                 con.commit();
 
                 return true;
